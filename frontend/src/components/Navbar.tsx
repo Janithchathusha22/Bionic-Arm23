@@ -1,24 +1,40 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 const Navbar: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [user, setUser] = useState<any>(null)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const location = useLocation()
   const navigate = useNavigate()
 
-  useEffect(() => {
+  const syncAuthState = () => {
     const token = localStorage.getItem('token')
     const userData = localStorage.getItem('user')
 
     if (token && userData) {
-      setIsLoggedIn(true)
-      const parsedUser = JSON.parse(userData)
-      setUser(parsedUser)
-      setIsAdmin(parsedUser.role === 'admin')
+      try {
+        setIsLoggedIn(true)
+        const parsedUser = JSON.parse(userData)
+        setUser(parsedUser)
+        setIsAdmin(parsedUser.role === 'admin')
+      } catch {
+        setIsLoggedIn(false)
+        setIsAdmin(false)
+        setUser(null)
+      }
+      return
     }
-  }, [])
+
+    setIsLoggedIn(false)
+    setIsAdmin(false)
+    setUser(null)
+  }
+
+  useEffect(() => {
+    syncAuthState()
+  }, [location.pathname])
 
   const handleLogout = () => {
     localStorage.removeItem('token')

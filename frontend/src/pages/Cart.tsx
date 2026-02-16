@@ -126,7 +126,7 @@ const Cart: React.FC = () => {
                       alt={item.product.name}
                       onError={(e) => {
                         const target = e.target as HTMLImageElement
-                        target.src = '/placeholder-product.jpg'
+                        target.src = '/placeholder-product.svg'
                       }}
                     />
                   </div>

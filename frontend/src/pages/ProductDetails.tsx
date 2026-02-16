@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import axios from 'axios'
 
+const API_BASE_URL = 'http://localhost:5000'
+
 interface Product {
   _id: string
   productId: string
@@ -32,7 +34,7 @@ const ProductDetails: React.FC = () => {
 
   const fetchProduct = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/products/${id}`)
+      const response = await axios.get(`${API_BASE_URL}/api/products/${id}`)
       if (response.data.success) {
         setProduct(response.data.data)
       }
@@ -101,11 +103,11 @@ const ProductDetails: React.FC = () => {
           <div className="product-gallery">
             <div className="main-image">
               <img
-                src={`http://localhost:5000${product.images[selectedImage] || product.mainImage}`}
+                src={`${API_BASE_URL}${product.images[selectedImage] || product.mainImage}`}
                 alt={product.name}
                 onError={(e) => {
                   const target = e.target as HTMLImageElement
-                  target.src = '/placeholder-product.jpg'
+                  target.src = '/placeholder-product.svg'
                 }}
               />
             </div>
@@ -118,11 +120,11 @@ const ProductDetails: React.FC = () => {
                     onClick={() => setSelectedImage(index)}
                   >
                     <img
-                      src={`http://localhost:5000${image}`}
+                      src={`${API_BASE_URL}${image}`}
                       alt={`${product.name} ${index + 1}`}
                       onError={(e) => {
                         const target = e.target as HTMLImageElement
-                        target.src = '/placeholder-product.jpg'
+                        target.src = '/placeholder-product.svg'
                       }}
                     />
                   </div>

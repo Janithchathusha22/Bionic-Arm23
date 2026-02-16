@@ -11,6 +11,7 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 const userRoutes = require('./routes/userRoutes');
 const productRoutes = require('./routes/productRoutes');
 const cartRoutes = require('./routes/cartRoutes');
+const chatbotRoutes = require('./routes/chatbotRoutes');
 
 // Initialize Express app
 const app = express();
@@ -64,6 +65,7 @@ if (process.env.NODE_ENV === 'development') {
 app.use('/api/users', userRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
+app.use('/api/chatbot', chatbotRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -85,6 +87,7 @@ app.get('/api', (req, res) => {
       users: '/api/users',
       products: '/api/products',
       cart: '/api/cart',
+      chatbot: '/api/chatbot',
       health: '/api/health'
     }
   });
@@ -115,6 +118,7 @@ const server = app.listen(PORT, () => {
   console.log(`  - Users:         http://${HOST}:${PORT}/api/users`);
   console.log(`  - Products:      http://${HOST}:${PORT}/api/products`);
   console.log(`  - Cart:          http://${HOST}:${PORT}/api/cart`);
+  console.log(`  - Chatbot:       http://${HOST}:${PORT}/api/chatbot`);
   console.log('='.repeat(70) + '\n');
 });
 

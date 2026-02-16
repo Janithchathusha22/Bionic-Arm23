@@ -13,7 +13,14 @@ const {
   getCategories
 } = require('../controllers/productController');
 const { authenticate, authorizeAdmin, optionalAuth } = require('../middleware/auth');
-const { handleUpload, uploadMultiple, uploadMixed } = require('../middleware/upload');
+const { handleUpload, uploadMixed } = require('../middleware/upload');
+
+const applyProductUpload = (req, res, next) => {
+  if (req.headers['content-type']?.includes('multipart/form-data')) {
+    return handleUpload(uploadMixed)(req, res, next);
+  }
+  next();
+};
 
 // Validation middleware
 const productValidation = [
@@ -65,13 +72,7 @@ router.post('/:id/reviews', authenticate, reviewValidation, addProductReview);
 router.post('/', 
   authenticate, 
   authorizeAdmin, 
-  (req, res, next) => {
-    // Skip upload middleware if no files are present (JSON request)
-    if (req.headers['content-type']?.includes('multipart/form-data')) {
-      return handleUpload(uploadMixed)(req, res, next);
-    }
-    next();
-  },
+  applyProductUpload,
   productValidation, 
   createProduct
 );
@@ -79,7 +80,7 @@ router.post('/',
 router.put('/:id', 
   authenticate, 
   authorizeAdmin, 
-  handleUpload(uploadMultiple),
+  applyProductUpload,
   updateProduct
 );
 
