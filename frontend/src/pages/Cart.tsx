@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import axios from 'axios'
+import { useNavigate } from 'react-router-dom'
 
 interface CartItem {
   _id: string
@@ -17,6 +18,7 @@ const Cart: React.FC = () => {
   const [cartItems, setCartItems] = useState<CartItem[]>([])
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState<string>('')
+  const navigate = useNavigate()
 
   useEffect(() => {
     fetchCart()
@@ -47,8 +49,7 @@ const Cart: React.FC = () => {
     setUpdating(productId)
     try {
       const token = localStorage.getItem('token')
-      const response = await axios.put('http://localhost:5000/api/cart/update', {
-        productId,
+      const response = await axios.put(`http://localhost:5000/api/cart/update/${productId}`, {
         quantity
       }, {
         headers: { Authorization: `Bearer ${token}` }
@@ -183,7 +184,10 @@ const Cart: React.FC = () => {
                   <span>Total:</span>
                   <span>${getTotalPrice().toLocaleString()}</span>
                 </div>
-                <button className="btn btn-primary btn-full">
+                <button
+                  className="btn btn-primary btn-full"
+                  onClick={() => navigate('/order')}
+                >
                   Proceed to Checkout
                 </button>
               </div>

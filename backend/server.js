@@ -12,6 +12,8 @@ const userRoutes = require('./routes/userRoutes');
 const productRoutes = require('./routes/productRoutes');
 const cartRoutes = require('./routes/cartRoutes');
 const chatbotRoutes = require('./routes/chatbotRoutes');
+const orderRoutes = require('./routes/orderRoutes');
+const bionicArmRoutes = require('./routes/bionicArmRoutes');
 
 // Initialize Express app
 const app = express();
@@ -32,6 +34,12 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Static files for uploads
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', (req, res) => {
+  res.status(404).json({
+    success: false,
+    message: 'Upload file not found'
+  });
+});
 
 // Serve frontend static files (if frontend exists alongside backend)
 const frontendPath = path.join(__dirname, '..', 'frontend');
@@ -66,6 +74,8 @@ app.use('/api/users', userRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/chatbot', chatbotRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/bionic-arm', bionicArmRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -87,6 +97,8 @@ app.get('/api', (req, res) => {
       users: '/api/users',
       products: '/api/products',
       cart: '/api/cart',
+      orders: '/api/orders',
+      bionicArm: '/api/bionic-arm',
       chatbot: '/api/chatbot',
       health: '/api/health'
     }
@@ -100,41 +112,77 @@ app.use(notFound);
 app.use(errorHandler);
 
 // Server configuration
-const PORT = process.env.PORT || 5000;
+const BASE_PORT = Number(process.env.PORT || 5000);
 const HOST = process.env.HOST || 'localhost';
+const MAX_PORT_RETRIES = Number(process.env.MAX_PORT_RETRIES || 5);
+let server;
 
-// Start server
-const server = app.listen(PORT, () => {
+const logServerStart = (port) => {
   console.log('\n' + '='.repeat(70));
   console.log('  BIONIC ARM - BACKEND SERVER');
   console.log('='.repeat(70));
-  console.log(`  Server running on: http://${HOST}:${PORT}`);
+  console.log(`  Server running on: http://${HOST}:${port}`);
   console.log(`  Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`  Database: MongoDB (mongodb://localhost:27017/bionicarm)`);
+  console.log(`  Database: MongoDB (${process.env.MONGO_URI || 'mongodb://localhost:27017/bionicarm'})`);
   console.log('='.repeat(70));
   console.log('\n  Available Endpoints:');
-  console.log(`  - API Base:      http://${HOST}:${PORT}/api`);
-  console.log(`  - Health Check:  http://${HOST}:${PORT}/api/health`);
-  console.log(`  - Users:         http://${HOST}:${PORT}/api/users`);
-  console.log(`  - Products:      http://${HOST}:${PORT}/api/products`);
-  console.log(`  - Cart:          http://${HOST}:${PORT}/api/cart`);
-  console.log(`  - Chatbot:       http://${HOST}:${PORT}/api/chatbot`);
+  console.log(`  - API Base:      http://${HOST}:${port}/api`);
+  console.log(`  - Health Check:  http://${HOST}:${port}/api/health`);
+  console.log(`  - Users:         http://${HOST}:${port}/api/users`);
+  console.log(`  - Products:      http://${HOST}:${port}/api/products`);
+  console.log(`  - Cart:          http://${HOST}:${port}/api/cart`);
+  console.log(`  - Orders:        http://${HOST}:${port}/api/orders`);
+  console.log(`  - Bionic Arm:    http://${HOST}:${port}/api/bionic-arm`);
+  console.log(`  - Chatbot:       http://${HOST}:${port}/api/chatbot`);
   console.log('='.repeat(70) + '\n');
-});
+};
+
+const startServer = (port, attempt = 0) => {
+  server = app.listen(port, () => {
+    logServerStart(port);
+  });
+
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      const nextAttempt = attempt + 1;
+      if (nextAttempt > MAX_PORT_RETRIES) {
+        console.error(`\nPort ${port} is already in use and max retries (${MAX_PORT_RETRIES}) were exceeded.`);
+        process.exit(1);
+      }
+
+      const nextPort = port + 1;
+      console.warn(`\nPort ${port} is in use. Retrying on port ${nextPort}...`);
+      startServer(nextPort, nextAttempt);
+      return;
+    }
+
+    console.error('\nSERVER START ERROR');
+    console.error(error);
+    process.exit(1);
+  });
+};
+
+startServer(BASE_PORT);
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
-  console.error('\n✗ UNHANDLED REJECTION! Shutting down...');
+  console.error('\nUNHANDLED REJECTION! Shutting down...');
   console.error(err.name, err.message);
   console.error(err.stack);
-  server.close(() => {
-    process.exit(1);
-  });
+
+  if (server && server.listening) {
+    server.close(() => {
+      process.exit(1);
+    });
+    return;
+  }
+
+  process.exit(1);
 });
 
 // Handle uncaught exceptions
 process.on('uncaughtException', (err) => {
-  console.error('\n✗ UNCAUGHT EXCEPTION! Shutting down...');
+  console.error('\nUNCAUGHT EXCEPTION! Shutting down...');
   console.error(err.name, err.message);
   console.error(err.stack);
   process.exit(1);
@@ -142,10 +190,13 @@ process.on('uncaughtException', (err) => {
 
 // Graceful shutdown on SIGTERM
 process.on('SIGTERM', () => {
-  console.log('\n✓ SIGTERM received. Shutting down gracefully...');
-  server.close(() => {
-    console.log('✓ Process terminated');
-  });
+  console.log('\nSIGTERM received. Shutting down gracefully...');
+
+  if (server && server.listening) {
+    server.close(() => {
+      console.log('Process terminated');
+    });
+  }
 });
 
 module.exports = app;

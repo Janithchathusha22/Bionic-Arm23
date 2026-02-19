@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import axios from 'axios'
 
 const API_BASE_URL = 'http://localhost:5000'
+const ORDER_POLLING_INTERVAL_MS = 10000
 
-type AdminTab = 'products' | 'users' | 'analytics'
+type AdminTab = 'products' | 'users' | 'orders' | 'analytics'
 type PreviewMode = 'admin' | 'user'
 
 interface Product {
@@ -29,6 +30,42 @@ interface User {
   role: string
   isActive: boolean
   createdAt: string
+}
+
+interface OrderItem {
+  productId: string
+  name: string
+  quantity: number
+}
+
+interface OrderRecord {
+  _id: string
+  approvalStatus?: 'pending' | 'approved' | 'rejected'
+  paymentStatus?: 'not_allowed' | 'pending' | 'completed'
+  handSize: string
+  region: string
+  country: string
+  color: string
+  subtotal: number
+  totalItems: number
+  adminNote: string
+  paymentMethod?: string
+  createdAt: string
+  user?: {
+    _id: string
+    username: string
+    email: string
+    firstName?: string
+    lastName?: string
+  }
+  items: OrderItem[]
+}
+
+interface OrderSummary {
+  pendingCount: number
+  approvedCount: number
+  rejectedCount: number
+  paidCount: number
 }
 
 interface ProductForm {
@@ -72,11 +109,51 @@ const imageUrl = (value: string) => {
 
 const toMoney = (value: number) => `$${value.toLocaleString()}`
 
+const normalizeApprovalStatus = (status?: string): 'pending' | 'approved' | 'rejected' => {
+  if (status === 'approved' || status === 'rejected') return status
+  return 'pending'
+}
+
+const normalizePaymentStatus = (
+  status: string | undefined,
+  approvalStatus: 'pending' | 'approved' | 'rejected'
+): 'not_allowed' | 'pending' | 'completed' => {
+  if (status === 'completed') return 'completed'
+  if (approvalStatus === 'approved') return 'pending'
+  return 'not_allowed'
+}
+
+const normalizeOrderRecord = (order: any): OrderRecord => {
+  const approvalStatus = normalizeApprovalStatus(order?.approvalStatus)
+  const paymentStatus = normalizePaymentStatus(order?.paymentStatus, approvalStatus)
+
+  return {
+    ...order,
+    approvalStatus,
+    paymentStatus,
+    adminNote: typeof order?.adminNote === 'string' ? order.adminNote : '',
+    items: Array.isArray(order?.items) ? order.items : []
+  }
+}
+
+const normalizeOrderRecords = (input: any): OrderRecord[] => {
+  if (!Array.isArray(input)) return []
+  return input.map(normalizeOrderRecord)
+}
+
 const Admin: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('products')
   const [previewMode, setPreviewMode] = useState<PreviewMode>('admin')
   const [products, setProducts] = useState<Product[]>([])
   const [users, setUsers] = useState<User[]>([])
+  const [orders, setOrders] = useState<OrderRecord[]>([])
+  const [orderSummary, setOrderSummary] = useState<OrderSummary>({
+    pendingCount: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    paidCount: 0
+  })
+  const [pendingOrderNotifications, setPendingOrderNotifications] = useState(0)
   const [loading, setLoading] = useState(true)
   const [authorized, setAuthorized] = useState(false)
   const [error, setError] = useState('')
@@ -91,6 +168,8 @@ const Admin: React.FC = () => {
   const [editImage, setEditImage] = useState<File | null>(null)
   const [editPreview, setEditPreview] = useState('')
   const [saving, setSaving] = useState(false)
+  const [orderActionId, setOrderActionId] = useState<string | null>(null)
+  const [orderActionType, setOrderActionType] = useState<'approve' | 'reject' | null>(null)
 
   const metrics = useMemo(() => {
     const activeProducts = products.filter((product) => product.isActive).length
@@ -99,8 +178,16 @@ const Admin: React.FC = () => {
     const outOfStockProducts = products.filter((product) => product.stock === 0).length
     const activeUsers = users.filter((user) => user.isActive).length
     const adminUsers = users.filter((user) => user.role === 'admin').length
-    return { activeProducts, featuredProducts, lowStockProducts, outOfStockProducts, activeUsers, adminUsers }
-  }, [products, users])
+    return {
+      activeProducts,
+      featuredProducts,
+      lowStockProducts,
+      outOfStockProducts,
+      activeUsers,
+      adminUsers,
+      pendingOrderNotifications
+    }
+  }, [products, users, pendingOrderNotifications])
 
   useEffect(() => {
     const token = localStorage.getItem('token')
@@ -127,6 +214,8 @@ const Admin: React.FC = () => {
 
   useEffect(() => {
     if (!authorized) return
+    void fetchOrderNotifications()
+
     if (activeTab === 'products') {
       void fetchProducts()
       return
@@ -135,7 +224,24 @@ const Admin: React.FC = () => {
       void fetchUsers()
       return
     }
+    if (activeTab === 'orders') {
+      void fetchOrders()
+      return
+    }
     void fetchAnalyticsData()
+  }, [authorized, activeTab])
+
+  useEffect(() => {
+    if (!authorized || activeTab !== 'orders') return
+
+    const intervalId = window.setInterval(() => {
+      void Promise.all([
+        fetchOrders({ silent: true, setPageLoading: false }),
+        fetchOrderNotifications({ silent: true })
+      ])
+    }, ORDER_POLLING_INTERVAL_MS)
+
+    return () => window.clearInterval(intervalId)
   }, [authorized, activeTab])
 
   const fetchProducts = async () => {
@@ -164,15 +270,83 @@ const Admin: React.FC = () => {
     }
   }
 
+  const fetchOrders = async (
+    options: { silent?: boolean; setPageLoading?: boolean } = {}
+  ) => {
+    const { silent = false, setPageLoading = true } = options
+    if (setPageLoading) setLoading(true)
+
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/orders/admin/list`, { headers: authHeaders() })
+      const normalizedOrders = normalizeOrderRecords(response.data.data)
+      setOrders(normalizedOrders)
+      setOrderSummary(response.data.summary || {
+        pendingCount: 0,
+        approvedCount: 0,
+        rejectedCount: 0,
+        paidCount: 0
+      })
+      if (!silent) setError('')
+    } catch (err: any) {
+      const statusCode = Number(err.response?.status || 0)
+      if (statusCode === 401 || statusCode === 403) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+        setAuthorized(false)
+        setSuccess('')
+        setError('Session expired. Please sign in again.')
+        return
+      }
+      if (!silent) {
+        setError(err.response?.data?.message || 'Failed to load orders.')
+      }
+    } finally {
+      if (setPageLoading) setLoading(false)
+    }
+  }
+
+  const fetchOrderNotifications = async (options: { silent?: boolean } = {}) => {
+    const { silent = false } = options
+
+    try {
+      const response = await axios.get(`${API_BASE_URL}/api/orders/admin/notifications`, { headers: authHeaders() })
+      setPendingOrderNotifications(Number(response.data.data?.pendingCount || 0))
+    } catch (err: any) {
+      const statusCode = Number(err.response?.status || 0)
+      if (statusCode === 401 || statusCode === 403) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+        setAuthorized(false)
+        setSuccess('')
+        setError('Session expired. Please sign in again.')
+        return
+      }
+      if (!silent) {
+        setPendingOrderNotifications(0)
+      }
+    }
+  }
+
   const fetchAnalyticsData = async () => {
     setLoading(true)
     try {
-      const [productsResponse, usersResponse] = await Promise.all([
+      const [productsResponse, usersResponse, ordersResponse, notificationsResponse] = await Promise.all([
         axios.get(`${API_BASE_URL}/api/products?limit=100&isActive=all`, { headers: authHeaders() }),
-        axios.get(`${API_BASE_URL}/api/users`, { headers: authHeaders() })
+        axios.get(`${API_BASE_URL}/api/users`, { headers: authHeaders() }),
+        axios.get(`${API_BASE_URL}/api/orders/admin/list`, { headers: authHeaders() }),
+        axios.get(`${API_BASE_URL}/api/orders/admin/notifications`, { headers: authHeaders() })
       ])
       setProducts(productsResponse.data.data || [])
       setUsers(usersResponse.data.data || [])
+      const normalizedOrders = normalizeOrderRecords(ordersResponse.data.data)
+      setOrders(normalizedOrders)
+      setOrderSummary(ordersResponse.data.summary || {
+        pendingCount: 0,
+        approvedCount: 0,
+        rejectedCount: 0,
+        paidCount: 0
+      })
+      setPendingOrderNotifications(Number(notificationsResponse.data.data?.pendingCount || 0))
       setError('')
     } catch {
       setError('Failed to load analytics data.')
@@ -204,6 +378,22 @@ const Admin: React.FC = () => {
 
   const openProductPreview = (id: string) => {
     window.open(`/product/${id}`, '_blank', 'noopener,noreferrer')
+  }
+
+  const refreshActiveTab = async () => {
+    if (activeTab === 'products') {
+      await fetchProducts()
+      return
+    }
+    if (activeTab === 'users') {
+      await fetchUsers()
+      return
+    }
+    if (activeTab === 'orders') {
+      await Promise.all([fetchOrders(), fetchOrderNotifications()])
+      return
+    }
+    await fetchAnalyticsData()
   }
 
   const handleEditProduct = (product: Product) => {
@@ -364,6 +554,67 @@ const Admin: React.FC = () => {
     }
   }
 
+  const approveOrder = async (id: string) => {
+    if (previewMode === 'user') {
+      setError('Switch to Admin Preview mode to approve orders.')
+      setSuccess('')
+      return
+    }
+    const adminNote = window.prompt('Optional approval note for this order:', '') ?? ''
+    setOrderActionId(id)
+    setOrderActionType('approve')
+    try {
+      await axios.patch(
+        `${API_BASE_URL}/api/orders/admin/${id}/approve`,
+        { adminNote: adminNote.trim() },
+        { headers: authHeaders() }
+      )
+      setSuccess('Order approved successfully.')
+      setError('')
+      await Promise.all([
+        fetchOrders({ setPageLoading: false }),
+        fetchOrderNotifications()
+      ])
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to approve order.')
+      setSuccess('')
+    } finally {
+      setOrderActionId(null)
+      setOrderActionType(null)
+    }
+  }
+
+  const rejectOrder = async (id: string) => {
+    if (previewMode === 'user') {
+      setError('Switch to Admin Preview mode to reject orders.')
+      setSuccess('')
+      return
+    }
+    if (!window.confirm('Reject this order request?')) return
+    const adminNote = window.prompt('Optional rejection reason for this order:', '') ?? ''
+    setOrderActionId(id)
+    setOrderActionType('reject')
+    try {
+      await axios.patch(
+        `${API_BASE_URL}/api/orders/admin/${id}/reject`,
+        { adminNote: adminNote.trim() },
+        { headers: authHeaders() }
+      )
+      setSuccess('Order rejected successfully.')
+      setError('')
+      await Promise.all([
+        fetchOrders({ setPageLoading: false }),
+        fetchOrderNotifications()
+      ])
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to reject order.')
+      setSuccess('')
+    } finally {
+      setOrderActionId(null)
+      setOrderActionType(null)
+    }
+  }
+
   if (loading) {
     return <div className="admin-page"><div className="container"><div className="loading-container"><div className="loading"></div><p>Loading admin panel...</p></div></div></div>
   }
@@ -401,7 +652,7 @@ const Admin: React.FC = () => {
           </div>
           <div className="admin-toolbar-actions">
             <button className="btn btn-secondary btn-sm" onClick={openStorePreview}>Open User Website Preview</button>
-            <button className="btn btn-primary btn-sm" onClick={() => void fetchProducts()}>Refresh Products</button>
+            <button className="btn btn-primary btn-sm" onClick={() => void refreshActiveTab()}>Refresh Current Tab</button>
           </div>
         </div>
 
@@ -412,11 +663,15 @@ const Admin: React.FC = () => {
           <div className="admin-summary-card"><p className="admin-summary-title">Stock Alerts</p><p className="admin-summary-value">{metrics.lowStockProducts + metrics.outOfStockProducts}</p><p className="admin-summary-meta">{metrics.outOfStockProducts} out of stock</p></div>
           <div className="admin-summary-card"><p className="admin-summary-title">Featured Products</p><p className="admin-summary-value">{metrics.featuredProducts}</p><p className="admin-summary-meta">Highlighted on home page</p></div>
           <div className="admin-summary-card"><p className="admin-summary-title">Users</p><p className="admin-summary-value">{users.length}</p><p className="admin-summary-meta">{metrics.activeUsers} active, {metrics.adminUsers} admins</p></div>
+          <div className="admin-summary-card"><p className="admin-summary-title">Pending Orders</p><p className="admin-summary-value">{metrics.pendingOrderNotifications}</p><p className="admin-summary-meta">Awaiting admin approval</p></div>
         </div>
 
         <div className="admin-tabs">
           <button className={`tab-btn ${activeTab === 'products' ? 'active' : ''}`} onClick={() => setActiveTab('products')}>Products</button>
           <button className={`tab-btn ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>Users</button>
+          <button className={`tab-btn ${activeTab === 'orders' ? 'active' : ''}`} onClick={() => setActiveTab('orders')}>
+            Orders {pendingOrderNotifications > 0 ? `(${pendingOrderNotifications})` : ''}
+          </button>
           <button className={`tab-btn ${activeTab === 'analytics' ? 'active' : ''}`} onClick={() => setActiveTab('analytics')}>Analytics</button>
         </div>
 
@@ -486,6 +741,100 @@ const Admin: React.FC = () => {
             </div>
           )}
 
+          {activeTab === 'orders' && (
+            <div className="orders-management">
+              <div className="section-header">
+                <h2>Order Approval Queue</h2>
+                {previewMode === 'user' && <span className="readonly-note">Read-only in User Preview mode</span>}
+              </div>
+
+              <div className="admin-summary-grid">
+                <div className="admin-summary-card"><p className="admin-summary-title">Pending</p><p className="admin-summary-value">{orderSummary.pendingCount}</p><p className="admin-summary-meta">Needs approval</p></div>
+                <div className="admin-summary-card"><p className="admin-summary-title">Approved</p><p className="admin-summary-value">{orderSummary.approvedCount}</p><p className="admin-summary-meta">Waiting for payment</p></div>
+                <div className="admin-summary-card"><p className="admin-summary-title">Rejected</p><p className="admin-summary-value">{orderSummary.rejectedCount}</p><p className="admin-summary-meta">Declined requests</p></div>
+                <div className="admin-summary-card"><p className="admin-summary-title">Paid</p><p className="admin-summary-value">{orderSummary.paidCount}</p><p className="admin-summary-meta">Payment completed</p></div>
+              </div>
+
+              <div className="orders-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Requested</th>
+                      <th>Customer</th>
+                      <th>Custom Specs</th>
+                      <th>Items</th>
+                      <th>Total</th>
+                      <th>Approval</th>
+                      <th>Payment</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map((order) => {
+                      const approvalStatus = normalizeApprovalStatus(order.approvalStatus)
+                      const paymentStatus = normalizePaymentStatus(order.paymentStatus, approvalStatus)
+                      const canModerate = approvalStatus === 'pending'
+                      const isBusy = orderActionId === order._id
+
+                      return (
+                        <tr key={order._id}>
+                          <td>{new Date(order.createdAt).toLocaleString()}</td>
+                          <td>
+                            <div className="admin-order-customer">
+                              <strong>{order.user?.username || 'Unknown user'}</strong>
+                              <span>{order.user?.email || 'No email'}</span>
+                            </div>
+                          </td>
+                          <td>{`${order.handSize} / ${order.region} / ${order.country} / ${order.color}`}</td>
+                          <td>
+                            <div className="admin-order-items">
+                              {order.items.slice(0, 2).map((item, index) => (
+                                <p key={`${order._id}-${item.productId || index}`}>{item.name} x{item.quantity}</p>
+                              ))}
+                              {order.items.length > 2 && <p>+{order.items.length - 2} more</p>}
+                            </div>
+                          </td>
+                          <td>{toMoney(order.subtotal)}</td>
+                          <td>
+                            <span className={`status-chip order-${approvalStatus}`}>{approvalStatus}</span>
+                            {order.adminNote && <p className="order-note">{order.adminNote}</p>}
+                          </td>
+                          <td>
+                            <span className={`status-chip payment-${paymentStatus}`}>
+                              {paymentStatus === 'not_allowed' ? 'not allowed' : paymentStatus}
+                            </span>
+                            {order.paymentMethod && <p className="order-note">{order.paymentMethod}</p>}
+                          </td>
+                          <td>
+                            <div className="table-actions">
+                              <button
+                                className="btn btn-primary btn-sm"
+                                onClick={() => void approveOrder(order._id)}
+                                disabled={!canModerate || previewMode !== 'admin' || isBusy}
+                              >
+                                {isBusy && orderActionType === 'approve' ? 'Approving...' : 'Approve'}
+                              </button>
+                              <button
+                                className="btn btn-danger btn-sm"
+                                onClick={() => void rejectOrder(order._id)}
+                                disabled={!canModerate || previewMode !== 'admin' || isBusy}
+                              >
+                                {isBusy && orderActionType === 'reject' ? 'Rejecting...' : 'Reject'}
+                              </button>
+                            </div>
+                            {previewMode !== 'admin' && <span className="readonly-note">Switch to Admin Preview</span>}
+                            {!canModerate && <span className="readonly-note">No action</span>}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                    {orders.length === 0 && <tr><td colSpan={8}><div className="empty-state"><h3>No orders found</h3><p>Incoming user requests will appear here.</p></div></td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'analytics' && (
             <div className="analytics-dashboard">
               <h2>Analytics Dashboard</h2>
@@ -496,6 +845,10 @@ const Admin: React.FC = () => {
                 <div className="analytics-card"><h3>Stock Alerts</h3><div className="metric">{metrics.lowStockProducts + metrics.outOfStockProducts}</div></div>
                 <div className="analytics-card"><h3>Total Users</h3><div className="metric">{users.length}</div></div>
                 <div className="analytics-card"><h3>Active Users</h3><div className="metric">{metrics.activeUsers}</div></div>
+                <div className="analytics-card"><h3>Pending Orders</h3><div className="metric">{orderSummary.pendingCount}</div></div>
+                <div className="analytics-card"><h3>Approved Orders</h3><div className="metric">{orderSummary.approvedCount}</div></div>
+                <div className="analytics-card"><h3>Rejected Orders</h3><div className="metric">{orderSummary.rejectedCount}</div></div>
+                <div className="analytics-card"><h3>Paid Orders</h3><div className="metric">{orderSummary.paidCount}</div></div>
               </div>
             </div>
           )}

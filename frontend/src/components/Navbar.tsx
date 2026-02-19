@@ -64,6 +64,9 @@ const Navbar: React.FC = () => {
           <Link to="/products" className="nav-link" onClick={() => setIsMenuOpen(false)}>
             Products
           </Link>
+          <Link to="/bionic-lab" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+            Bionic Lab
+          </Link>
           <Link to="/about" className="nav-link" onClick={() => setIsMenuOpen(false)}>
             About
           </Link>
@@ -73,6 +76,9 @@ const Navbar: React.FC = () => {
 
           {isLoggedIn ? (
             <>
+              <Link to="/order" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+                Orders
+              </Link>
               <Link to="/cart" className="nav-link cart-link" onClick={() => setIsMenuOpen(false)}>
                 🛒 Cart
               </Link>

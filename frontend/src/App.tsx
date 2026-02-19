@@ -13,6 +13,9 @@ import ProductDetails from './pages/ProductDetails'
 import Products from './pages/Products'
 import About from './pages/About'
 import Contact from './pages/Contact'
+import Order from './pages/Order'
+import Payment from './pages/Payment'
+import BionicLab from './pages/BionicLab'
 import './App.css'
 
 function App() {
@@ -28,6 +31,9 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/cart" element={<Cart />} />
+            <Route path="/bionic-lab" element={<BionicLab />} />
+            <Route path="/order" element={<Order />} />
+            <Route path="/payment/:id" element={<Payment />} />
             <Route path="/products" element={<Products />} />
             <Route
               path="/admin"

@@ -1,12 +1,10 @@
 const mongoose = require('mongoose');
 
 const connectDB = async () => {
+  const mongoUri = process.env.MONGO_URI || 'mongodb://localhost:27017/bionicarm';
+
   try {
-    const conn = await mongoose.connect('mongodb://localhost:27017/bionicarm', {
-      // These options are no longer needed in Mongoose 6+, but kept for compatibility
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
+    const conn = await mongoose.connect(mongoUri);
 
     console.log(`MongoDB Connected: ${conn.connection.host}`);
     console.log(`Database Name: ${conn.connection.name}`);

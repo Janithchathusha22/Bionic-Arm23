@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 
 const API_BASE_URL = 'http://localhost:5000'
@@ -19,10 +19,14 @@ interface Product {
 }
 
 const Products: React.FC = () => {
+  const navigate = useNavigate()
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
+  const [cartSuccess, setCartSuccess] = useState('')
+  const [cartError, setCartError] = useState('')
+  const [addingProductId, setAddingProductId] = useState('')
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -53,6 +57,39 @@ const Products: React.FC = () => {
     })
   }, [products, searchTerm, selectedCategory])
 
+  const quickAddToCart = async (productId: string) => {
+    const token = localStorage.getItem('token')
+
+    if (!token) {
+      setCartSuccess('')
+      setCartError('Please login first to add products to cart.')
+      navigate('/login')
+      return
+    }
+
+    setAddingProductId(productId)
+    setCartSuccess('')
+    setCartError('')
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/cart/add`,
+        { productId, quantity: 1 },
+        { headers: { Authorization: `Bearer ${token}` } }
+      )
+
+      if (response.data?.success) {
+        setCartSuccess('Product added to cart. You can now submit order request.')
+      } else {
+        setCartError('Failed to add product to cart.')
+      }
+    } catch (err: any) {
+      setCartError(err.response?.data?.message || 'Failed to add product to cart.')
+    } finally {
+      setAddingProductId('')
+    }
+  }
+
   return (
     <div className="products-page">
       <div className="container">
@@ -79,6 +116,13 @@ const Products: React.FC = () => {
             ))}
           </select>
         </div>
+
+        {(cartError || cartSuccess) && (
+          <div className="admin-alerts" style={{ marginTop: '12px' }}>
+            {cartError && <div className="admin-alert admin-alert-error">{cartError}</div>}
+            {cartSuccess && <div className="admin-alert admin-alert-success">{cartSuccess}</div>}
+          </div>
+        )}
 
         {loading ? (
           <div className="loading-container">
@@ -121,6 +165,18 @@ const Products: React.FC = () => {
                       <span className={product.stock > 0 ? 'in-stock' : 'out-of-stock'}>
                         {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
                       </span>
+                    </div>
+                    <div className="table-actions" style={{ marginTop: '12px' }}>
+                      <Link to={`/product/${product._id}`} className="btn btn-secondary btn-sm">
+                        View
+                      </Link>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={product.stock === 0 || addingProductId === product._id}
+                        onClick={() => void quickAddToCart(product._id)}
+                      >
+                        {addingProductId === product._id ? 'Adding...' : 'Add to Cart'}
+                      </button>
                     </div>
                   </div>
                 </div>

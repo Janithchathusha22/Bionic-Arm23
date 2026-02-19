@@ -129,7 +129,6 @@ const productSchema = new mongoose.Schema({
 });
 
 // Indexes for faster queries
-productSchema.index({ productId: 1 });
 productSchema.index({ name: 'text', description: 'text' });
 productSchema.index({ category: 1 });
 productSchema.index({ price: 1 });

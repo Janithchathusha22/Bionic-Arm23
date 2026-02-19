@@ -23,8 +23,8 @@ const sampleProducts = [
     price: 24999,
     originalPrice: 29999,
     category: 'bionic-arm',
-    mainImage: '/uploads/products/bionic-arm-1.jpg',
-    images: ['/uploads/products/bionic-arm-1.jpg', '/uploads/products/bionic-arm-2.jpg'],
+    mainImage: '/uploads/products/bionic-arm-2.jpg',
+    images: ['/uploads/products/bionic-arm-2.jpg'],
     specifications: {
       weight: '850g',
       material: 'Carbon Fiber & Titanium',
@@ -82,8 +82,8 @@ const sampleProducts = [
     price: 8999,
     originalPrice: 9999,
     category: 'prosthetic-hand',
-    mainImage: '/uploads/products/bionic-arm-1.jpg',
-    images: ['/uploads/products/bionic-arm-1.jpg', '/uploads/products/bionic-arm-2.jpg'],
+    mainImage: '/uploads/products/bionic-arm-2.jpg',
+    images: ['/uploads/products/bionic-arm-2.jpg'],
     specifications: {
       weight: '520g',
       material: 'Medical-Grade Silicone & Aluminum',
@@ -164,8 +164,8 @@ const sampleProducts = [
     shortDescription: 'Replacement servo motors for bionic arms',
     price: 599,
     category: 'spare-parts',
-    mainImage: '/uploads/products/bionic-arm-1.jpg',
-    images: ['/uploads/products/bionic-arm-1.jpg'],
+    mainImage: '/uploads/products/bionic-arm-2.jpg',
+    images: ['/uploads/products/bionic-arm-2.jpg'],
     specifications: {
       weight: '200g',
       material: 'Metal Alloy',
