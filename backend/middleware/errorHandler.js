@@ -84,6 +84,10 @@ const errorHandler = (err, req, res, next) => {
 
 // 404 Not Found Handler
 const notFound = (req, res, next) => {
+  if (req.originalUrl && req.originalUrl.startsWith('/uploads/')) {
+    return res.status(404).end();
+  }
+
   const error = new AppError(`Not Found - ${req.originalUrl}`, 404);
   next(error);
 };

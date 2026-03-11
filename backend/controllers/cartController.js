@@ -124,12 +124,6 @@ const addToCart = asyncHandler(async (req, res) => {
   const updatedCart = await Cart.findById(cart._id)
     .populate('items.product', 'name price mainImage stock isActive');
 
-  if (process.env.NODE_ENV === 'development') {
-    console.log(
-      `[Cart] Added product ${productId} (qty: ${Number(quantity)}) for user ${req.userId}. Cart items: ${updatedCart.items.length}.`
-    );
-  }
-
   res.json({
     success: true,
     message: 'Item added to cart successfully',

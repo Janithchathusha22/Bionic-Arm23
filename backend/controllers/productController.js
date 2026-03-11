@@ -3,104 +3,6 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const path = require('path');
 const fs = require('fs');
 
-const parseJSONField = (field, fallback = null) => {
-  if (field === undefined || field === null || field === '') {
-    return fallback;
-  }
-
-  if (typeof field !== 'string') {
-    return field;
-  }
-
-  try {
-    return JSON.parse(field);
-  } catch {
-    return fallback !== null ? fallback : field;
-  }
-};
-
-const parseArrayField = (field) => {
-  const parsed = parseJSONField(field, field);
-
-  if (Array.isArray(parsed)) {
-    return parsed
-      .map((item) => (typeof item === 'string' ? item.trim() : String(item)))
-      .filter(Boolean);
-  }
-
-  if (typeof parsed === 'string' && parsed.trim()) {
-    return [parsed.trim()];
-  }
-
-  return [];
-};
-
-const toBoolean = (value, fallback = false) => {
-  if (value === undefined || value === null) {
-    return fallback;
-  }
-
-  if (typeof value === 'boolean') {
-    return value;
-  }
-
-  if (typeof value === 'string') {
-    return ['true', '1', 'on', 'yes'].includes(value.toLowerCase());
-  }
-
-  return Boolean(value);
-};
-
-const getUploadedImagePaths = (req) => {
-  const uploadedFiles = [];
-
-  if (req.file) {
-    uploadedFiles.push(req.file);
-  }
-
-  if (Array.isArray(req.files)) {
-    uploadedFiles.push(...req.files);
-  } else if (req.files && typeof req.files === 'object') {
-    if (Array.isArray(req.files.mainImage)) {
-      uploadedFiles.push(...req.files.mainImage);
-    }
-    if (Array.isArray(req.files.additionalImages)) {
-      uploadedFiles.push(...req.files.additionalImages);
-    }
-    if (Array.isArray(req.files.images)) {
-      uploadedFiles.push(...req.files.images);
-    }
-  }
-
-  return uploadedFiles
-    .filter((file) => file && file.filename)
-    .map((file) => `/uploads/products/${file.filename}`);
-};
-
-const resolveUploadFilePath = (imagePath) => {
-  if (typeof imagePath !== 'string') {
-    return null;
-  }
-
-  const normalizedPath = imagePath.trim().replace(/^\/+/, '');
-
-  if (!normalizedPath.startsWith('uploads/')) {
-    return null;
-  }
-
-  return path.join(__dirname, '..', normalizedPath);
-};
-
-const deleteUploadedFiles = (imagePaths = []) => {
-  imagePaths.forEach((imagePath) => {
-    const fullPath = resolveUploadFilePath(imagePath);
-
-    if (fullPath && fs.existsSync(fullPath)) {
-      fs.unlinkSync(fullPath);
-    }
-  });
-};
-
 // @desc    Get all products
 // @route   GET /api/products
 // @access  Public
@@ -119,19 +21,10 @@ const getProducts = asyncHandler(async (req, res) => {
 
   // Build filter object
   const filter = {};
-  const isAdmin = req.user?.role === 'admin';
   
   if (category) filter.category = category;
-
-  if (isActive === 'true') {
-    filter.isActive = true;
-  } else if (isActive === 'false') {
-    filter.isActive = isAdmin ? false : true;
-  } else if (isActive === 'all' && isAdmin) {
-    // Admin can request active + inactive products together.
-  } else {
-    filter.isActive = true;
-  }
+  if (isActive === 'true') filter.isActive = true;
+  if (isActive === 'false' && req.user?.role === 'admin') filter.isActive = false;
   
   if (minPrice || maxPrice) {
     filter.price = {};
@@ -231,20 +124,11 @@ const createProduct = asyncHandler(async (req, res) => {
     features,
     stock,
     tags,
-    isFeatured,
-    mainImage: bodyMainImage
+    isFeatured
   } = req.body;
-  const normalizedProductId = String(productId || '').trim().toUpperCase();
-
-  if (!normalizedProductId) {
-    return res.status(400).json({
-      success: false,
-      message: 'Product ID is required'
-    });
-  }
 
   // Check if product ID already exists
-  const productExists = await Product.findOne({ productId: normalizedProductId });
+  const productExists = await Product.findOne({ productId: productId.toUpperCase() });
   
   if (productExists) {
     return res.status(400).json({
@@ -254,53 +138,54 @@ const createProduct = asyncHandler(async (req, res) => {
   }
 
   // Handle image uploads
-  const uploadedImages = getUploadedImagePaths(req);
-  const bodyImageList = parseArrayField(req.body.images);
-  const normalizedMainImage = typeof bodyMainImage === 'string' ? bodyMainImage.trim() : '';
+  let mainImage = '';
+  let images = [];
 
-  let images = uploadedImages.length > 0 ? uploadedImages : bodyImageList;
-  let mainImage = uploadedImages.length > 0 ? uploadedImages[0] : normalizedMainImage;
-
-  if (!mainImage && images.length > 0) {
-    mainImage = images[0];
+  if (req.files) {
+    // Handle single image upload
+    if (req.file) {
+      mainImage = `/uploads/products/${req.file.filename}`;
+      images = [mainImage];
+    }
+    
+    // Handle multiple images upload
+    if (req.files.images) {
+      images = req.files.images.map(file => `/uploads/products/${file.filename}`);
+      mainImage = images[0];
+    }
+    
+    // Handle mixed upload (mainImage + additionalImages)
+    if (req.files.mainImage) {
+      mainImage = `/uploads/products/${req.files.mainImage[0].filename}`;
+      images = [mainImage];
+    }
+    if (req.files.additionalImages) {
+      const additionalImages = req.files.additionalImages.map(file => `/uploads/products/${file.filename}`);
+      images = [...images, ...additionalImages];
+    }
   }
 
-  if (mainImage && !images.includes(mainImage)) {
-    images = [mainImage, ...images];
-  }
-
-  if (!mainImage) {
-    return res.status(400).json({
-      success: false,
-      message: 'Main product image is required'
-    });
-  }
-
-  const parsedFeatures = parseArrayField(features);
-  const parsedTags = parseArrayField(tags);
-  const parsedSpecifications = parseJSONField(specifications, {});
-  const formattedSpecifications = (
-    parsedSpecifications &&
-    typeof parsedSpecifications === 'object' &&
-    !Array.isArray(parsedSpecifications)
-  ) ? parsedSpecifications : {};
+  // Parse features and tags if they are strings
+  const parsedFeatures = typeof features === 'string' ? JSON.parse(features) : features;
+  const parsedTags = typeof tags === 'string' ? JSON.parse(tags) : tags;
+  const parsedSpecifications = typeof specifications === 'string' ? JSON.parse(specifications) : specifications;
 
   const product = await Product.create({
-    productId: normalizedProductId,
+    productId: productId.toUpperCase(),
     name,
     description,
     shortDescription: shortDescription || '',
     price: Number(price),
     originalPrice: originalPrice ? Number(originalPrice) : null,
     mainImage,
-    images: images.length > 0 ? images : [mainImage],
+    images,
     category,
     subcategory: subcategory || '',
-    specifications: formattedSpecifications,
+    specifications: parsedSpecifications || {},
     features: parsedFeatures || [],
     stock: Number(stock) || 0,
     tags: parsedTags || [],
-    isFeatured: toBoolean(isFeatured, false),
+    isFeatured: isFeatured === 'true' || isFeatured === true,
     createdBy: req.userId
   });
 
@@ -324,31 +209,61 @@ const updateProduct = asyncHandler(async (req, res) => {
     });
   }
 
-  const uploadedImages = getUploadedImagePaths(req);
+  // Handle image uploads (support array or mixed fields)
+  const resolveNewImages = () => {
+    if (!req.files) return null;
 
-  // Replace images only when a new image upload is provided
-  if (uploadedImages.length > 0) {
-    deleteUploadedFiles(product.images || []);
-    product.images = uploadedImages;
-    product.mainImage = uploadedImages[0];
-  } else {
-    const nextMainImage = typeof req.body.mainImage === 'string' ? req.body.mainImage.trim() : '';
-    const nextImages = req.body.images !== undefined ? parseArrayField(req.body.images) : null;
-
-    if (nextImages && nextImages.length > 0) {
-      product.images = nextImages;
+    if (Array.isArray(req.files) && req.files.length > 0) {
+      return req.files.map((file) => `/uploads/products/${file.filename}`);
     }
 
-    if (nextMainImage) {
-      product.mainImage = nextMainImage;
+    if (req.files.images && req.files.images.length > 0) {
+      return req.files.images.map((file) => `/uploads/products/${file.filename}`);
     }
 
-    if (product.mainImage && (!product.images || product.images.length === 0)) {
-      product.images = [product.mainImage];
-    } else if (product.mainImage && product.images && !product.images.includes(product.mainImage)) {
-      product.images = [product.mainImage, ...product.images];
+    const mainImageFile = req.files.mainImage?.[0];
+    const additionalImages = req.files.additionalImages || [];
+    if (mainImageFile || additionalImages.length > 0) {
+      const images = [];
+      if (mainImageFile) {
+        images.push(`/uploads/products/${mainImageFile.filename}`);
+      }
+      if (additionalImages.length > 0) {
+        images.push(...additionalImages.map((file) => `/uploads/products/${file.filename}`));
+      }
+      return images;
     }
+
+    return null;
+  };
+
+  const newImages = resolveNewImages();
+  if (newImages && newImages.length > 0) {
+    // Delete old images
+    if (product.images && product.images.length > 0) {
+      product.images.forEach((imagePath) => {
+        const fullPath = path.join(__dirname, '..', imagePath);
+        if (fs.existsSync(fullPath)) {
+          fs.unlinkSync(fullPath);
+        }
+      });
+    }
+
+    product.images = newImages;
+    product.mainImage = newImages[0];
   }
+
+  // Parse JSON fields if they are strings
+  const parseField = (field) => {
+    if (typeof field === 'string') {
+      try {
+        return JSON.parse(field);
+      } catch {
+        return field;
+      }
+    }
+    return field;
+  };
 
   // Update fields
   product.name = req.body.name || product.name;
@@ -358,26 +273,13 @@ const updateProduct = asyncHandler(async (req, res) => {
   product.originalPrice = req.body.originalPrice !== undefined ? (req.body.originalPrice ? Number(req.body.originalPrice) : null) : product.originalPrice;
   product.category = req.body.category || product.category;
   product.subcategory = req.body.subcategory !== undefined ? req.body.subcategory : product.subcategory;
-  if (req.body.specifications !== undefined) {
-    const parsedSpecifications = parseJSONField(req.body.specifications, {});
-    if (parsedSpecifications && typeof parsedSpecifications === 'object' && !Array.isArray(parsedSpecifications)) {
-      product.specifications = parsedSpecifications;
-    }
-  }
-  if (req.body.features !== undefined) {
-    product.features = parseArrayField(req.body.features);
-  }
+  product.specifications = req.body.specifications ? parseField(req.body.specifications) : product.specifications;
+  product.features = req.body.features ? parseField(req.body.features) : product.features;
   product.stock = req.body.stock !== undefined ? Number(req.body.stock) : product.stock;
-  if (req.body.tags !== undefined) {
-    product.tags = parseArrayField(req.body.tags);
-  }
-  product.isActive = toBoolean(req.body.isActive, product.isActive);
-  product.isFeatured = toBoolean(req.body.isFeatured, product.isFeatured);
+  product.tags = req.body.tags ? parseField(req.body.tags) : product.tags;
+  product.isActive = req.body.isActive !== undefined ? req.body.isActive === 'true' || req.body.isActive === true : product.isActive;
+  product.isFeatured = req.body.isFeatured !== undefined ? req.body.isFeatured === 'true' || req.body.isFeatured === true : product.isFeatured;
   product.updatedBy = req.userId;
-
-  if (product.mainImage && (!product.images || product.images.length === 0)) {
-    product.images = [product.mainImage];
-  }
 
   const updatedProduct = await product.save();
 
@@ -402,7 +304,14 @@ const deleteProduct = asyncHandler(async (req, res) => {
   }
 
   // Delete associated images
-  deleteUploadedFiles(product.images || []);
+  if (product.images && product.images.length > 0) {
+    product.images.forEach(imagePath => {
+      const fullPath = path.join(__dirname, '..', imagePath);
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+      }
+    });
+  }
 
   await product.deleteOne();
 

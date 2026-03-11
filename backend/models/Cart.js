@@ -46,6 +46,9 @@ const cartSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// Index for faster queries
+cartSchema.index({ user: 1 });
+
 // Virtual for cart total
 cartSchema.virtual('subtotal').get(function() {
   return this.items.reduce((total, item) => total + (item.price * item.quantity), 0);

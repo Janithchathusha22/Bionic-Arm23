@@ -112,15 +112,7 @@ const Login: React.FC = () => {
             </p>
           </div>
 
-          <div className="demo-accounts">
-            <h3>Demo Accounts</h3>
-            <div className="demo-account">
-              <strong>Admin:</strong> admin / admin123
-            </div>
-            <div className="demo-account">
-              <strong>User:</strong> john_doe / user123
-            </div>
-          </div>
+
         </div>
       </div>
     </div>
