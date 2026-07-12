@@ -44,6 +44,9 @@ const Home: React.FC = () => {
           <source src={heroVideo} type="video/mp4" />
         </video>
         <div className="hero-overlay" aria-hidden="true"></div>
+        <div className="hero-grid-lines" aria-hidden="true"></div>
+        <div className="hero-orb hero-orb-one" aria-hidden="true"></div>
+        <div className="hero-orb hero-orb-two" aria-hidden="true"></div>
 
         <div className="container hero-shell">
           <div className="hero-content">
@@ -70,7 +73,7 @@ const Home: React.FC = () => {
           </div>
 
           <div className="hero-spotlight">
-            <h3>Impact Snapshot</h3>
+            <div className="hero-spotlight-heading"><span className="hero-live-indicator"></span><h3>Impact Snapshot</h3></div>
             <div className="hero-stats">
               <div className="hero-stat">
                 <strong>98%</strong>
@@ -92,7 +95,11 @@ const Home: React.FC = () => {
       {/* Features Section */}
       <section className="features">
         <div className="container">
-          <h2 className="section-title">Why Choose BionicArm?</h2>
+          <div className="home-section-heading">
+            <p className="section-kicker">Precision that feels natural</p>
+            <h2 className="section-title">Designed around your life.</h2>
+            <p>Every detail is shaped to help you move confidently, comfortably, and independently.</p>
+          </div>
           <div className="features-grid">
             <div className="feature-card">
               <div className="feature-icon">⚡</div>
@@ -121,7 +128,11 @@ const Home: React.FC = () => {
       {/* Featured Products */}
       <section className="featured-products">
         <div className="container">
-          <h2 className="section-title">Featured Products</h2>
+          <div className="home-section-heading products-heading">
+            <p className="section-kicker">Build your solution</p>
+            <h2 className="section-title">Featured technology.</h2>
+            <p>Explore the components and bionic solutions selected for everyday performance.</p>
+          </div>
           {loading ? (
             <div className="loading-container">
               <div className="loading"></div>
@@ -175,6 +186,7 @@ const Home: React.FC = () => {
       <section className="cta">
         <div className="container">
           <div className="cta-content">
+            <p className="cta-kicker">Your next chapter starts here</p>
             <h2>Ready to Transform Your Life?</h2>
             <p>Join thousands of people who have regained their independence with our bionic solutions.</p>
             <Link to="/register" className="btn btn-primary btn-large">

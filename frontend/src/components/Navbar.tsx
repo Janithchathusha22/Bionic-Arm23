@@ -49,6 +49,13 @@ const Navbar: React.FC = () => {
     setIsMenuOpen(!isMenuOpen)
   }
 
+  const isCurrentPath = (path: string) => {
+    if (path === '/') return location.pathname === '/'
+    return location.pathname === path || location.pathname.startsWith(`${path}/`)
+  }
+
+  const navLinkClass = (path: string) => `nav-link ${isCurrentPath(path) ? 'active' : ''}`
+
   return (
     <nav className="navbar">
       <div className="nav-container">
@@ -58,32 +65,32 @@ const Navbar: React.FC = () => {
         </Link>
 
         <div className={`nav-menu ${isMenuOpen ? 'active' : ''}`}>
-          <Link to="/" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/" className={navLinkClass('/')} aria-current={isCurrentPath('/') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
             Home
           </Link>
-          <Link to="/products" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/products" className={navLinkClass('/products')} aria-current={isCurrentPath('/products') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
             Products
           </Link>
-          <Link to="/bionic-lab" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/bionic-lab" className={navLinkClass('/bionic-lab')} aria-current={isCurrentPath('/bionic-lab') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
             Bionic Lab
           </Link>
-          <Link to="/about" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/about" className={navLinkClass('/about')} aria-current={isCurrentPath('/about') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
             About
           </Link>
-          <Link to="/contact" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+          <Link to="/contact" className={navLinkClass('/contact')} aria-current={isCurrentPath('/contact') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
             Contact
           </Link>
 
           {isLoggedIn ? (
             <>
-              <Link to="/order" className="nav-link" onClick={() => setIsMenuOpen(false)}>
+              <Link to="/order" className={navLinkClass('/order')} aria-current={isCurrentPath('/order') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
                 Orders
               </Link>
-              <Link to="/cart" className="nav-link cart-link" onClick={() => setIsMenuOpen(false)}>
+              <Link to="/cart" className={`${navLinkClass('/cart')} cart-link`} aria-current={isCurrentPath('/cart') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
                 🛒 Cart
               </Link>
               {isAdmin && (
-                <Link to="/admin" className="nav-link admin-link" onClick={() => setIsMenuOpen(false)}>
+                <Link to="/admin" className={`${navLinkClass('/admin')} admin-link`} aria-current={isCurrentPath('/admin') ? 'page' : undefined} onClick={() => setIsMenuOpen(false)}>
                   Admin
                 </Link>
               )}

@@ -68,6 +68,20 @@ interface OrderSummary {
   paidCount: number
 }
 
+interface AnalyticsRow {
+  date: string
+  total_products: number
+  active_products: number
+  featured_products: number
+  stock_alerts: number
+  total_users: number
+  active_users: number
+  pending_orders: number
+  approved_orders: number
+  rejected_orders: number
+  paid_orders: number
+}
+
 interface ProductForm {
   productId: string
   name: string
@@ -109,6 +123,136 @@ const imageUrl = (value: string) => {
 
 const toMoney = (value: number) => `$${value.toLocaleString()}`
 
+const emptyAnalyticsRow: AnalyticsRow = {
+  date: '',
+  total_products: 0,
+  active_products: 0,
+  featured_products: 0,
+  stock_alerts: 0,
+  total_users: 0,
+  active_users: 0,
+  pending_orders: 0,
+  approved_orders: 0,
+  rejected_orders: 0,
+  paid_orders: 0
+}
+
+const parseAnalyticsCsv = (csv: string): AnalyticsRow[] => {
+  const lines = csv.trim().split(/\r?\n/).filter(Boolean)
+  if (lines.length < 2) return []
+
+  return lines.slice(1).map((line) => {
+    const values = line.split(',')
+    return {
+      date: values[0] || '',
+      total_products: Number(values[1] || 0),
+      active_products: Number(values[2] || 0),
+      featured_products: Number(values[3] || 0),
+      stock_alerts: Number(values[4] || 0),
+      total_users: Number(values[5] || 0),
+      active_users: Number(values[6] || 0),
+      pending_orders: Number(values[7] || 0),
+      approved_orders: Number(values[8] || 0),
+      rejected_orders: Number(values[9] || 0),
+      paid_orders: Number(values[10] || 0)
+    }
+  })
+}
+
+const formatAnalyticsDate = (date: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) => {
+  if (!date) return '—'
+  return new Date(`${date}T00:00:00`).toLocaleDateString('en-US', options)
+}
+
+const percentageChange = (start: number, end: number) => {
+  if (start === 0) return end > 0 ? 100 : 0
+  return Math.round(((end - start) / start) * 100)
+}
+
+const escapeHtml = (value: string | number) => String(value).replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#039;'
+}[character] || character))
+
+const TrendChart: React.FC<{ data: AnalyticsRow[] }> = ({ data }) => {
+  const width = 720
+  const height = 250
+  const padding = { top: 22, right: 22, bottom: 42, left: 34 }
+  const chartWidth = width - padding.left - padding.right
+  const chartHeight = height - padding.top - padding.bottom
+  const maxValue = Math.max(...data.flatMap((row) => [row.total_products, row.total_users]), 1)
+  const x = (index: number) => padding.left + (data.length <= 1 ? chartWidth / 2 : (index / (data.length - 1)) * chartWidth)
+  const y = (value: number) => padding.top + chartHeight - (value / maxValue) * chartHeight
+  const linePoints = (key: 'total_products' | 'total_users') => data.map((row, index) => `${x(index)},${y(row[key])}`).join(' ')
+
+  return (
+    <div className="analytics-chart-wrap">
+      <svg className="trend-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Thirty day products and users growth trend">
+        <defs>
+          <linearGradient id="trendArea" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#7c5cff" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="#7c5cff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3, 4].map((step) => {
+          const value = Math.round((maxValue / 4) * step)
+          const lineY = y(value)
+          return <g key={step}><line x1={padding.left} x2={width - padding.right} y1={lineY} y2={lineY} className="chart-grid-line" /><text x={padding.left - 10} y={lineY + 4} textAnchor="end" className="chart-axis-label">{value}</text></g>
+        })}
+        {data.length > 1 && <polygon points={`${linePoints('total_products')} ${x(data.length - 1)},${padding.top + chartHeight} ${x(0)},${padding.top + chartHeight}`} fill="url(#trendArea)" />}
+        <polyline points={linePoints('total_products')} className="trend-line trend-line-products" />
+        <polyline points={linePoints('total_users')} className="trend-line trend-line-users" />
+        {data.map((row, index) => <g key={row.date}><circle cx={x(index)} cy={y(row.total_products)} r="3.5" className="trend-dot trend-dot-products"><title>{`${formatAnalyticsDate(row.date)}: ${row.total_products} products`}</title></circle><circle cx={x(index)} cy={y(row.total_users)} r="3.5" className="trend-dot trend-dot-users"><title>{`${formatAnalyticsDate(row.date)}: ${row.total_users} users`}</title></circle>{(index % 5 === 0 || index === data.length - 1) && <text x={x(index)} y={height - 13} textAnchor="middle" className="chart-axis-label">{formatAnalyticsDate(row.date)}</text>}</g>)}
+      </svg>
+      <div className="chart-legend"><span><i className="legend-dot products-dot"></i> Products</span><span><i className="legend-dot users-dot"></i> Users</span><span className="chart-caption">Daily snapshot</span></div>
+    </div>
+  )
+}
+
+const PortfolioMixChart: React.FC<{ total: number; featured: number }> = ({ total, featured }) => {
+  const radius = 43
+  const circumference = 2 * Math.PI * radius
+  const safeFeatured = Math.min(Math.max(featured, 0), total)
+  const featuredLength = total > 0 ? (safeFeatured / total) * circumference : 0
+  const standard = Math.max(total - safeFeatured, 0)
+
+  return (
+    <div className="mix-chart-wrap">
+      <div className="donut-chart">
+        <svg viewBox="0 0 120 120" role="img" aria-label="Featured and standard product mix">
+          <circle cx="60" cy="60" r={radius} className="donut-track" />
+          <circle cx="60" cy="60" r={radius} className="donut-value" strokeDasharray={`${featuredLength} ${circumference - featuredLength}`} transform="rotate(-90 60 60)" />
+        </svg>
+        <div className="donut-center"><strong>{total}</strong><span>products</span></div>
+      </div>
+      <div className="mix-legend"><div><span className="mix-swatch featured-swatch"></span><span>Featured</span><strong>{safeFeatured}</strong></div><div><span className="mix-swatch standard-swatch"></span><span>Standard</span><strong>{standard}</strong></div></div>
+    </div>
+  )
+}
+
+const OperationsBarChart: React.FC<{ row: AnalyticsRow }> = ({ row }) => {
+  const values = [
+    { label: 'Products', value: row.total_products, className: 'bar-products' },
+    { label: 'Users', value: row.total_users, className: 'bar-users' },
+    { label: 'Pending', value: row.pending_orders, className: 'bar-pending' },
+    { label: 'Approved', value: row.approved_orders, className: 'bar-approved' },
+    { label: 'Paid', value: row.paid_orders, className: 'bar-paid' }
+  ]
+  const maxValue = Math.max(...values.map((item) => item.value), 1)
+
+  return (
+    <div className="operations-chart">
+      <div className="chart-bars" role="img" aria-label="Latest operations snapshot bar chart">
+        {values.map((item) => <div className="chart-bar-item" key={item.label}><div className="chart-bar-value">{item.value}</div><div className="chart-bar-track"><div className={`chart-bar-fill ${item.className}`} style={{ height: `${item.value > 0 ? Math.max((item.value / maxValue) * 100, 8) : 3}%` }}></div></div><span>{item.label}</span></div>)}
+      </div>
+      <p className="chart-caption">Latest snapshot · {formatAnalyticsDate(row.date, { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+    </div>
+  )
+}
+
 const normalizeApprovalStatus = (status?: string): 'pending' | 'approved' | 'rejected' => {
   if (status === 'approved' || status === 'rejected') return status
   return 'pending'
@@ -147,6 +291,9 @@ const Admin: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [orders, setOrders] = useState<OrderRecord[]>([])
+  const [analyticsData, setAnalyticsData] = useState<AnalyticsRow[]>([])
+  const [analyticsDataLoading, setAnalyticsDataLoading] = useState(false)
+  const [showAnalyticsSummary, setShowAnalyticsSummary] = useState(true)
   const [orderSummary, setOrderSummary] = useState<OrderSummary>({
     pendingCount: 0,
     approvedCount: 0,
@@ -189,6 +336,26 @@ const Admin: React.FC = () => {
     }
   }, [products, users, pendingOrderNotifications])
 
+  const analyticsOverview = useMemo(() => {
+    const first = analyticsData[0] || emptyAnalyticsRow
+    const latest = analyticsData[analyticsData.length - 1] || emptyAnalyticsRow
+    const featuredProducts = Math.min(latest.featured_products, latest.total_products)
+    const standardProducts = Math.max(latest.total_products - featuredProducts, 0)
+    const orderTotal = latest.pending_orders + latest.approved_orders + latest.rejected_orders + latest.paid_orders
+
+    return {
+      first,
+      latest,
+      featuredProducts,
+      standardProducts,
+      orderTotal,
+      productChange: latest.total_products - first.total_products,
+      userChange: latest.total_users - first.total_users,
+      productChangePercent: percentageChange(first.total_products, latest.total_products),
+      userChangePercent: percentageChange(first.total_users, latest.total_users)
+    }
+  }, [analyticsData])
+
   useEffect(() => {
     const token = localStorage.getItem('token')
     const userRaw = localStorage.getItem('user')
@@ -214,6 +381,12 @@ const Admin: React.FC = () => {
 
   useEffect(() => {
     if (!authorized) return
+
+    if (activeTab === 'analytics') {
+      void fetchAnalyticsData()
+      return
+    }
+
     void fetchOrderNotifications()
 
     if (activeTab === 'products') {
@@ -228,7 +401,6 @@ const Admin: React.FC = () => {
       void fetchOrders()
       return
     }
-    void fetchAnalyticsData()
   }, [authorized, activeTab])
 
   useEffect(() => {
@@ -327,32 +499,26 @@ const Admin: React.FC = () => {
     }
   }
 
-  const fetchAnalyticsData = async () => {
-    setLoading(true)
+  const loadAnalyticsCsv = async () => {
+    setAnalyticsDataLoading(true)
     try {
-      const [productsResponse, usersResponse, ordersResponse, notificationsResponse] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/products?limit=100&isActive=all`, { headers: authHeaders() }),
-        axios.get(`${API_BASE_URL}/api/users`, { headers: authHeaders() }),
-        axios.get(`${API_BASE_URL}/api/orders/admin/list`, { headers: authHeaders() }),
-        axios.get(`${API_BASE_URL}/api/orders/admin/notifications`, { headers: authHeaders() })
-      ])
-      setProducts(productsResponse.data.data || [])
-      setUsers(usersResponse.data.data || [])
-      const normalizedOrders = normalizeOrderRecords(ordersResponse.data.data)
-      setOrders(normalizedOrders)
-      setOrderSummary(ordersResponse.data.summary || {
-        pendingCount: 0,
-        approvedCount: 0,
-        rejectedCount: 0,
-        paidCount: 0
-      })
-      setPendingOrderNotifications(Number(notificationsResponse.data.data?.pendingCount || 0))
+      const response = await fetch('/analytics_data_30days.csv')
+      if (!response.ok) throw new Error('Analytics CSV unavailable')
+      const rows = parseAnalyticsCsv(await response.text())
+      setAnalyticsData(rows)
       setError('')
     } catch {
-      setError('Failed to load analytics data.')
+      setAnalyticsData([])
+      setError((currentError) => currentError || 'Could not load the 30-day analytics file.')
     } finally {
-      setLoading(false)
+      setAnalyticsDataLoading(false)
     }
+  }
+
+  const fetchAnalyticsData = async () => {
+    setLoading(true)
+    await loadAnalyticsCsv()
+    setLoading(false)
   }
 
   const clearMessages = () => {
@@ -394,6 +560,50 @@ const Admin: React.FC = () => {
       return
     }
     await fetchAnalyticsData()
+  }
+
+  const generateAnalyticsPdf = () => {
+    if (!analyticsData.length) {
+      setError('Analytics data is still loading. Please try again in a moment.')
+      return
+    }
+
+    const reportWindow = window.open('', '_blank', 'width=1000,height=800')
+    if (!reportWindow) {
+      setError('Please allow pop-ups to generate the PDF report.')
+      return
+    }
+
+    const { first, latest, productChange, userChange, productChangePercent, userChangePercent } = analyticsOverview
+    const rows = analyticsData.map((row) => `
+      <tr>
+        <td>${escapeHtml(formatAnalyticsDate(row.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</td>
+        <td>${row.total_products}</td><td>${row.active_products}</td><td>${row.featured_products}</td><td>${row.stock_alerts}</td>
+        <td>${row.total_users}</td><td>${row.active_users}</td><td>${row.pending_orders}</td><td>${row.approved_orders}</td><td>${row.paid_orders}</td>
+      </tr>`).join('')
+
+    reportWindow.document.write(`<!doctype html><html><head><title>BionicArm Analytics Report</title><style>
+      @page { size: A4 landscape; margin: 16mm; }
+      * { box-sizing: border-box; } body { margin: 0; font-family: Arial, sans-serif; color: #182033; background: #fff; }
+      .brand { color: #6d4aff; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+      h1 { margin: 6px 0 4px; font-size: 30px; } p { color: #68738a; margin: 0; }
+      .header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 2px solid #ecebff; }
+      .date { text-align: right; font-size: 12px; } .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 22px 0; }
+      .card { padding: 14px; border: 1px solid #e9eaf2; border-radius: 10px; background: #fafaff; } .label { color: #68738a; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; }
+      .value { margin-top: 7px; font-size: 24px; font-weight: 700; color: #6d4aff; } .delta { margin-top: 4px; color: #16a178; font-size: 12px; }
+      h2 { margin: 24px 0 10px; font-size: 18px; } table { width: 100%; border-collapse: collapse; font-size: 9px; } th { text-align: left; background: #f0eeff; color: #423783; padding: 7px; } td { padding: 6px 7px; border-bottom: 1px solid #edf0f5; }
+      .note { margin-top: 16px; padding: 12px 14px; background: #f7f6ff; border-left: 3px solid #6d4aff; font-size: 12px; line-height: 1.5; }
+    </style></head><body>
+      <div class="header"><div><div class="brand">BionicArm intelligence</div><h1>30-day analytics report</h1><p>Performance snapshot from ${escapeHtml(formatAnalyticsDate(first.date, { month: 'short', day: 'numeric', year: 'numeric' }))} to ${escapeHtml(formatAnalyticsDate(latest.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</p></div><div class="date">Generated ${escapeHtml(new Date().toLocaleString())}</div></div>
+      <div class="grid"><div class="card"><div class="label">Products</div><div class="value">${latest.total_products}</div><div class="delta">${productChange >= 0 ? '+' : ''}${productChange} since start</div></div><div class="card"><div class="label">Users</div><div class="value">${latest.total_users}</div><div class="delta">${userChange >= 0 ? '+' : ''}${userChange} since start</div></div><div class="card"><div class="label">Featured mix</div><div class="value">${latest.featured_products}/${latest.total_products}</div><div class="delta">${latest.stock_alerts} stock alert${latest.stock_alerts === 1 ? '' : 's'}</div></div><div class="card"><div class="label">Approved orders</div><div class="value">${latest.approved_orders}</div><div class="delta">${latest.paid_orders} paid · ${latest.pending_orders} pending</div></div></div>
+      <div class="note"><strong>Analysis summary:</strong> Products moved from ${first.total_products} to ${latest.total_products} (${productChangePercent >= 0 ? '+' : ''}${productChangePercent}%), while users moved from ${first.total_users} to ${latest.total_users} (${userChangePercent >= 0 ? '+' : ''}${userChangePercent}%). The latest snapshot contains ${latest.featured_products} featured products and ${latest.stock_alerts} stock alert${latest.stock_alerts === 1 ? '' : 's'}.</div>
+      <h2>Daily data table</h2><table><thead><tr><th>Date</th><th>Total products</th><th>Active products</th><th>Featured</th><th>Stock alerts</th><th>Total users</th><th>Active users</th><th>Pending</th><th>Approved</th><th>Paid</th></tr></thead><tbody>${rows}</tbody></table>
+    </body></html>`)
+    reportWindow.document.close()
+    reportWindow.focus()
+    reportWindow.setTimeout(() => reportWindow.print(), 300)
+    setSuccess('PDF report is ready. Choose “Save as PDF” in the print dialog.')
+    setError('')
   }
 
   const handleEditProduct = (product: Product) => {
@@ -639,7 +849,7 @@ const Admin: React.FC = () => {
   const activePreviewProducts = products.filter((product) => product.isActive)
 
   return (
-    <div className="admin-page">
+    <div className={`admin-page ${activeTab === 'analytics' ? 'admin-page-analytics' : ''}`}>
       <div className="container">
         <div className="admin-header"><h1>Admin Dashboard</h1><p>Manage products, users, and monitor store health with live preview modes</p></div>
 
@@ -675,7 +885,7 @@ const Admin: React.FC = () => {
           <button className={`tab-btn ${activeTab === 'analytics' ? 'active' : ''}`} onClick={() => setActiveTab('analytics')}>Analytics</button>
         </div>
 
-        <div className="admin-content">
+        <div className={`admin-content ${activeTab === 'analytics' ? 'analytics-content-shell' : ''}`}>
           {activeTab === 'products' && (
             <div className="products-management">
               <div className="section-header">
@@ -836,20 +1046,61 @@ const Admin: React.FC = () => {
           )}
 
           {activeTab === 'analytics' && (
-            <div className="analytics-dashboard">
-              <h2>Analytics Dashboard</h2>
-              <div className="analytics-grid">
-                <div className="analytics-card"><h3>Total Products</h3><div className="metric">{products.length}</div></div>
-                <div className="analytics-card"><h3>Active Products</h3><div className="metric">{metrics.activeProducts}</div></div>
-                <div className="analytics-card"><h3>Featured Products</h3><div className="metric">{metrics.featuredProducts}</div></div>
-                <div className="analytics-card"><h3>Stock Alerts</h3><div className="metric">{metrics.lowStockProducts + metrics.outOfStockProducts}</div></div>
-                <div className="analytics-card"><h3>Total Users</h3><div className="metric">{users.length}</div></div>
-                <div className="analytics-card"><h3>Active Users</h3><div className="metric">{metrics.activeUsers}</div></div>
-                <div className="analytics-card"><h3>Pending Orders</h3><div className="metric">{orderSummary.pendingCount}</div></div>
-                <div className="analytics-card"><h3>Approved Orders</h3><div className="metric">{orderSummary.approvedCount}</div></div>
-                <div className="analytics-card"><h3>Rejected Orders</h3><div className="metric">{orderSummary.rejectedCount}</div></div>
-                <div className="analytics-card"><h3>Paid Orders</h3><div className="metric">{orderSummary.paidCount}</div></div>
+            <div className="analytics-dashboard modern-analytics">
+              <div className="analytics-grid-overlay" aria-hidden="true"></div>
+              <div className="analytics-orbit analytics-orbit-one" aria-hidden="true"></div>
+              <div className="analytics-orbit analytics-orbit-two" aria-hidden="true"></div>
+              <div className="analytics-hero">
+                <div>
+                  <span className="analytics-eyebrow"><span className="live-dot snapshot-dot"></span> Bionic intelligence · snapshot</span>
+                  <h2>Data with a <span>pulse.</span></h2>
+                  <p>Your store signals, growth and opportunities—translated into one intelligent command center.</p>
+                </div>
+                <div className="analytics-hero-actions">
+                  <button className="analytics-reload-btn" onClick={() => void loadAnalyticsCsv()} disabled={analyticsDataLoading}>Reload CSV <span>↻</span></button>
+                  <button className="analytics-summary-btn" onClick={() => setShowAnalyticsSummary((visible) => !visible)}>{showAnalyticsSummary ? 'Hide' : 'View'} Analysis Summary</button>
+                  <button className="btn btn-primary btn-sm pdf-btn" onClick={generateAnalyticsPdf} disabled={analyticsDataLoading || !analyticsData.length}>Generate PDF <span>↗</span></button>
+                </div>
               </div>
+
+              <div className="analytics-status-strip">
+                <div><span>Dataset status</span><strong><i className="status-pulse status-static"></i> Static snapshot ready</strong></div>
+                <div><span>Data window</span><strong>{formatAnalyticsDate(analyticsOverview.first.date)} — {formatAnalyticsDate(analyticsOverview.latest.date)}</strong></div>
+                <div><span>Update mode</span><strong>Manual only</strong></div>
+                <div><span>Data source</span><strong>analytics_data_30days.csv</strong></div>
+              </div>
+
+              {analyticsDataLoading && <div className="analytics-loading"><span className="mini-spinner"></span> Loading 30-day analytics data…</div>}
+
+              <div className="analytics-kpi-grid">
+                <div className="analytics-kpi kpi-purple"><div className="kpi-top"><span>Total products</span><span className="kpi-icon">◫</span></div><div className="kpi-value-row"><strong>{analyticsOverview.latest.total_products}</strong><div className="kpi-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><small>{analyticsOverview.productChange >= 0 ? '+' : ''}{analyticsOverview.productChange} vs first day</small></div>
+                <div className="analytics-kpi kpi-blue"><div className="kpi-top"><span>Active users</span><span className="kpi-icon">◎</span></div><div className="kpi-value-row"><strong>{analyticsOverview.latest.active_users}</strong><div className="kpi-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><small>{analyticsOverview.userChangePercent >= 0 ? '+' : ''}{analyticsOverview.userChangePercent}% growth</small></div>
+                <div className="analytics-kpi kpi-orange"><div className="kpi-top"><span>Featured products</span><span className="kpi-icon">✦</span></div><div className="kpi-value-row"><strong>{analyticsOverview.featuredProducts}</strong><div className="kpi-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><small>{analyticsOverview.latest.stock_alerts} stock alert{analyticsOverview.latest.stock_alerts === 1 ? '' : 's'}</small></div>
+                <div className="analytics-kpi kpi-green"><div className="kpi-top"><span>Order signals</span><span className="kpi-icon">↗</span></div><div className="kpi-value-row"><strong>{analyticsOverview.orderTotal}</strong><div className="kpi-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div><small>{analyticsOverview.latest.approved_orders} approved · {analyticsOverview.latest.paid_orders} paid</small></div>
+              </div>
+
+              {showAnalyticsSummary && (
+                <div className="analysis-summary-panel">
+                  <div className="summary-panel-heading"><div className="summary-title-wrap"><span className="summary-ai-mark">✦</span><div><span className="analytics-eyebrow">Intelligence brief</span><h3>What your data is saying</h3></div></div><span className="summary-date">{formatAnalyticsDate(analyticsOverview.first.date)} — {formatAnalyticsDate(analyticsOverview.latest.date)}</span></div>
+                  <div className="summary-insights">
+                    <div><span className="insight-number">01</span><p><strong>Product momentum</strong> grew from {analyticsOverview.first.total_products} to {analyticsOverview.latest.total_products} products, a {analyticsOverview.productChangePercent}% lift across the period.</p></div>
+                    <div><span className="insight-number">02</span><p><strong>Audience is building</strong> with {analyticsOverview.latest.total_users} users and {analyticsOverview.latest.active_users} active users in the latest snapshot.</p></div>
+                    <div><span className="insight-number">03</span><p><strong>Next opportunity:</strong> {analyticsOverview.latest.pending_orders > 0 ? `${analyticsOverview.latest.pending_orders} pending order${analyticsOverview.latest.pending_orders === 1 ? '' : 's'} need attention.` : analyticsOverview.latest.paid_orders === 0 ? 'Convert approved interest into completed payments.' : 'Keep the approved-to-paid journey moving.'}</p></div>
+                  </div>
+                </div>
+              )}
+
+              {analyticsData.length > 0 ? (
+                <div className="analytics-chart-grid">
+                  <section className="analytics-chart-card trend-card"><div className="chart-card-heading"><div><span className="chart-kicker">Growth over time</span><h3>Products & users</h3></div><span className="chart-period">30 DAYS</span></div><TrendChart data={analyticsData} /></section>
+                  <section className="analytics-chart-card mix-card"><div className="chart-card-heading"><div><span className="chart-kicker">Current portfolio</span><h3>Product mix</h3></div><span className="chart-period">LATEST</span></div><PortfolioMixChart total={analyticsOverview.latest.total_products} featured={analyticsOverview.featuredProducts} /></section>
+                  <section className="analytics-chart-card operations-card"><div className="chart-card-heading"><div><span className="chart-kicker">Store pulse</span><h3>Operations snapshot</h3></div><span className="chart-period">LATEST</span></div><OperationsBarChart row={analyticsOverview.latest} /></section>
+                </div>
+              ) : (
+                <div className="analytics-empty"><span>◌</span><h3>No CSV snapshot loaded</h3><p>Refresh this tab to load the 30-day analytics file.</p></div>
+              )}
+
+              <div className="analytics-footer-note"><span>✦</span><p>Source: <strong>analytics_data_30days.csv</strong> · Data is visualized as daily snapshots, not individual transactions.</p></div>
             </div>
           )}
         </div>
